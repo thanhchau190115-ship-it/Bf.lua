@@ -1,0 +1,1004 @@
+functio--================= BLOX FRUITS FULL HUB - BUILD =================
+-- P1
+-- --====================================================
+--  BLOX FRUITS FULL HUB - LOADER + UI CORE
+--  Base system for all modules (Banana-style)
+--====================================================
+
+--// SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+
+--// PLAYER
+local LP = Players.LocalPlayer
+
+--====================================================
+--  GLOBAL HUB TABLE
+--====================================================
+getgenv().BF_HUB = {
+	Flags = {},      -- lưu trạng thái ON/OFF
+	Modules = {},    -- nơi gắn module
+	UI = {}
+}
+
+local HUB = getgenv().BF_HUB
+
+--====================================================
+--  UI CORE
+--====================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "BF_FULL_HUB"
+gui.ResetOnSpawn = false
+gui.Parent = game.CoreGui
+
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.fromOffset(320, 420)
+main.Position = UDim2.fromOffset(80, 120)
+main.BackgroundColor3 = Color3.fromRGB(25,25,25)
+main.BorderSizePixel = 0
+
+-- Title
+local title = Instance.new("TextLabel", main)
+title.Size = UDim2.new(1,0,0,40)
+title.Text = "Blox Fruits | Full Hub"
+title.TextColor3 = Color3.new(1,1,1)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 20
+
+-- Container
+local container = Instance.new("Frame", main)
+container.Position = UDim2.fromOffset(0,40)
+container.Size = UDim2.new(1,0,1,-40)
+container.BackgroundTransparency = 1
+
+local layout = Instance.new("UIListLayout", container)
+layout.Padding = UDim.new(0,6)
+
+--====================================================
+--  UI ELEMENTS
+--====================================================
+function HUB.UI:CreateToggle(name, default, callback)
+	HUB.Flags[name] = default
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.fromOffset(280, 36)
+	btn.Text = name .. " : " .. (default and "ON" or "OFF")
+	btn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+	btn.TextColor3 = Color3.new(1,1,1)
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 16
+	btn.Parent = container
+
+	btn.MouseButton1Click:Connect(function()
+		HUB.Flags[name] = not HUB.Flags[name]
+		btn.Text = name .. " : " .. (HUB.Flags[name] and "ON" or "OFF")
+		if callback then
+			callback(HUB.Flags[name])
+		end
+	end)
+end
+
+--====================================================
+--  DRAG UI
+--====================================================
+do
+	local dragging, dragStart, startPos
+
+	main.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+		end
+	end)
+
+	main.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+		end
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local delta = input.Position - dragStart
+			main.Position = startPos + UDim2.fromOffset(delta.X, delta.Y)
+		end
+	end)
+end
+
+--====================================================
+--  DEFAULT TOGGLES (MODULES SẼ DÙNG)
+--====================================================
+HUB.UI:CreateToggle("Fast Attack", false)
+HUB.UI:CreateToggle("Bring Mob", false)
+HUB.UI:CreateToggle("Auto Farm", false)
+HUB.UI:CreateToggle("Auto Quest", false)
+HUB.UI:CreateToggle("Auto Buso", false)
+HUB.UI:CreateToggle("Auto Ken", false)
+HUB.UI:CreateToggle("Auto Skill", false)
+HUB.UI:CreateToggle("Safe Mode", true)
+
+--====================================================
+--  READY
+--====================================================
+print("[BF HUB] Loader + UI Core loaded")
+
+-- P2
+-- --====================================================
+--  P2 - FAST ATTACK (Banana-style)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+
+-- Update character on respawn
+LP.CharacterAdded:Connect(function(c)
+	Character = c
+end)
+
+-- CONFIG
+local ATTACK_DELAY_MIN = 0.05
+local ATTACK_DELAY_MAX = 0.12
+local HIT_RANGE = 25
+
+-- Internal
+local lastHit = 0
+local rng = Random.new()
+
+-- Utility: get equipped tool
+local function getTool()
+	return Character and Character:FindFirstChildOfClass("Tool")
+end
+
+-- Utility: get humanoid root
+local function hrp()
+	return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+-- Utility: get nearby mobs
+local function getMobs()
+	local mobs = {}
+	for _,v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("Model")
+			and v:FindFirstChild("Humanoid")
+			and v:FindFirstChild("HumanoidRootPart")
+			and not Players:GetPlayerFromCharacter(v)
+			and v.Humanoid.Health > 0 then
+			table.insert(mobs, v)
+		end
+	end
+	return mobs
+end
+
+-- Attack once (no camera dependency)
+local function hitMob(mob)
+	local tool = getTool()
+	if not tool then return end
+
+	-- fire touch/hitbox style
+	pcall(function()
+		firetouchinterest(tool.Handle, mob.HumanoidRootPart, 0)
+		firetouchinterest(tool.Handle, mob.HumanoidRootPart, 1)
+	end)
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB
+		or not BF_HUB.Flags["Fast Attack"]
+		or not hrp() then
+		return
+	end
+
+	local now = os.clock()
+	if now - lastHit < rng:NextNumber(ATTACK_DELAY_MIN, ATTACK_DELAY_MAX) then
+		return
+	end
+	lastHit = now
+
+	local root = hrp()
+	for _,mob in ipairs(getMobs()) do
+		if (mob.HumanoidRootPart.Position - root.Position).Magnitude <= HIT_RANGE then
+			hitMob(mob)
+		end
+	end
+end)
+
+print("[BF HUB] P2 Fast Attack loaded")
+-- P3
+-- --====================================================
+--  P3 - FLY ABOVE MOB (Stable, Camera-Independent)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Character = c
+end)
+
+-- CONFIG
+local HEIGHT_OFFSET = 6          -- độ cao trên đầu mob
+local MOVE_SPEED = 120           -- tốc độ giữ vị trí
+local GYRO_POWER = 9e5
+
+-- INTERNAL
+local BV, BG
+local currentTarget
+
+-- Utils
+local function hrp()
+	return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function getNearestMob(range)
+	if not hrp() then return end
+	local root = hrp()
+	local best, dist = nil, range or math.huge
+
+	for _,v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("Model")
+			and v:FindFirstChild("Humanoid")
+			and v:FindFirstChild("HumanoidRootPart")
+			and v.Humanoid.Health > 0
+			and not Players:GetPlayerFromCharacter(v) then
+
+			local d = (v.HumanoidRootPart.Position - root.Position).Magnitude
+			if d < dist then
+				dist = d
+				best = v
+			end
+		end
+	end
+	return best
+end
+
+local function enableFly()
+	if not hrp() then return end
+	if BV or BG then return end
+
+	BV = Instance.new("BodyVelocity")
+	BV.MaxForce = Vector3.new(1,1,1) * 1e6
+	BV.Velocity = Vector3.zero
+	BV.Parent = hrp()
+
+	BG = Instance.new("BodyGyro")
+	BG.MaxTorque = Vector3.new(1,1,1) * GYRO_POWER
+	BG.CFrame = hrp().CFrame
+	BG.Parent = hrp()
+end
+
+local function disableFly()
+	if BV then BV:Destroy(); BV = nil end
+	if BG then BG:Destroy(); BG = nil end
+	currentTarget = nil
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB or not hrp() then
+		disableFly()
+		return
+	end
+
+	-- Dùng chung toggle Auto Farm (có thể đổi sang toggle riêng nếu muốn)
+	if not BF_HUB.Flags["Auto Farm"] then
+		disableFly()
+		return
+	end
+
+	currentTarget = currentTarget or getNearestMob(80)
+	if not currentTarget
+		or not currentTarget.Parent
+		or currentTarget.Humanoid.Health <= 0 then
+		currentTarget = nil
+		return
+	end
+
+	enableFly()
+
+	local targetPos = currentTarget.HumanoidRootPart.Position + Vector3.new(0, HEIGHT_OFFSET, 0)
+	local root = hrp()
+
+	-- Giữ hướng nhìn xuống mob (ổn định, không lock camera)
+	BG.CFrame = CFrame.new(root.Position, currentTarget.HumanoidRootPart.Position)
+
+	-- Giữ vị trí trên đầu mob
+	local vel = (targetPos - root.Position)
+	BV.Velocity = vel.Unit * math.min(vel.Magnitude * 6, MOVE_SPEED)
+end)
+
+print("[BF HUB] P3 Fly Above Mob loaded")
+
+-- P4
+-- --====================================================
+--  P4 - BRING MOB
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Character = c
+end)
+
+-- CONFIG
+local BRING_RADIUS = 120
+local STACK_OFFSET = Vector3.new(0, 2.5, 0)
+local LOCK_WS = 0
+local LOCK_JP = 0
+
+-- Utils
+local function hrp()
+	return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function isMob(m)
+	return m:IsA("Model")
+		and m:FindFirstChild("Humanoid")
+		and m:FindFirstChild("HumanoidRootPart")
+		and m.Humanoid.Health > 0
+		and not Players:GetPlayerFromCharacter(m)
+end
+
+local function getTargetPos()
+	-- Ưu tiên vị trí player (đang bay trên đầu quái ở P3)
+	if hrp() then
+		return hrp().Position + STACK_OFFSET
+	end
+end
+
+-- MAIN
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB or not BF_HUB.Flags["Bring Mob"] or not hrp() then
+		return
+	end
+
+	local center = getTargetPos()
+	if not center then return end
+
+	for _,mob in ipairs(workspace:GetDescendants()) do
+		if isMob(mob) then
+			local mhrp = mob.HumanoidRootPart
+			if (mhrp.Position - center).Magnitude <= BRING_RADIUS then
+				-- Lock mob movement
+				pcall(function()
+					mob.Humanoid.WalkSpeed = LOCK_WS
+					mob.Humanoid.JumpPower = LOCK_JP
+					mob.Humanoid.AutoRotate = false
+				end)
+
+				-- Bring & stack
+				pcall(function()
+					mhrp.Anchored = false
+					mhrp.Velocity = Vector3.zero
+					mhrp.CFrame = CFrame.new(center)
+				end)
+			end
+		end
+	end
+end)
+
+print("[BF HUB] P4 Bring Mob loaded")
+
+-- P5
+-- --====================================================
+--  P5 - AUTO QUEST (Generic, Stable)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Character = c
+end)
+
+-- SERVICES / GUI
+local PlayerGui = LP:WaitForChild("PlayerGui")
+
+-- CONFIG
+local QUEST_SCAN_RADIUS = 300
+local QUEST_COOLDOWN = 1.2
+
+-- INTERNAL
+local lastQuestTick = 0
+
+-- Utils
+local function hrp()
+	return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function getSea()
+	-- Sea 1 / 2 / 3 detect (generic)
+	if workspace:FindFirstChild("SecondSea") then return 2 end
+	if workspace:FindFirstChild("ThirdSea") then return 3 end
+	return 1
+end
+
+local function hasQuest()
+	-- kiểm tra đang có quest hay không
+	local q = PlayerGui:FindFirstChild("QuestGui", true)
+	return q and q.Enabled
+end
+
+local function questFinished()
+	local q = PlayerGui:FindFirstChild("QuestGui", true)
+	if not q or not q.Enabled then return true end
+	local title = q:FindFirstChild("Title", true)
+	return title and string.find(title.Text, "Completed")
+end
+
+local function isQuestNPC(npc)
+	return npc:IsA("Model")
+		and npc:FindFirstChild("HumanoidRootPart")
+		and npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+end
+
+local function getNearestQuestNPC()
+	if not hrp() then return end
+	local root = hrp()
+	local best, dist = nil, QUEST_SCAN_RADIUS
+
+	for _,v in ipairs(workspace:GetDescendants()) do
+		if isQuestNPC(v) then
+			local d = (v.HumanoidRootPart.Position - root.Position).Magnitude
+			if d < dist then
+				dist = d
+				best = v
+			end
+		end
+	end
+	return best
+end
+
+local function interactNPC(npc)
+	local prompt = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if not prompt then return end
+	fireproximityprompt(prompt, 1)
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB
+		or not BF_HUB.Flags["Auto Quest"]
+		or not hrp() then
+		return
+	end
+
+	if os.clock() - lastQuestTick < QUEST_COOLDOWN then
+		return
+	end
+
+	-- Nếu đang có quest và chưa xong → không nhận mới
+	if hasQuest() and not questFinished() then
+		return
+	end
+
+	local npc = getNearestQuestNPC()
+	if npc then
+		lastQuestTick = os.clock()
+		interactNPC(npc)
+	end
+end)
+
+print("[BF HUB] P5 Auto Quest loaded | Sea:", getSea())
+
+-- P6
+-- --====================================================
+--  P6 - AUTO SKILL (Cooldown-safe)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Char = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Char = c
+end)
+
+-- CONFIG
+local SKILL_DELAY_MIN = 0.25
+local SKILL_DELAY_MAX = 0.55
+
+-- INTERNAL
+local lastCast = 0
+local rng = Random.new()
+
+-- Utils
+local function humanoid()
+	return Char and Char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getTool()
+	return Char and Char:FindFirstChildOfClass("Tool")
+end
+
+local function canCast()
+	local h = humanoid()
+	return h and h.Health > 0
+end
+
+-- Detect usable skill buttons (Z X C V F)
+local SKILL_KEYS = {Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V, Enum.KeyCode.F}
+
+local function castSkill()
+	if not canCast() then return end
+
+	for _,key in ipairs(SKILL_KEYS) do
+		pcall(function()
+			game:GetService("VirtualInputManager"):SendKeyEvent(true, key, false, game)
+			task.wait(0.02)
+			game:GetService("VirtualInputManager"):SendKeyEvent(false, key, false, game)
+		end)
+	end
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB
+		or not BF_HUB.Flags["Auto Skill"] then
+		return
+	end
+
+	local now = os.clock()
+	if now - lastCast < rng:NextNumber(SKILL_DELAY_MIN, SKILL_DELAY_MAX) then
+		return
+	end
+	lastCast = now
+
+	-- Chỉ cast khi đang có vũ khí/trái
+	if getTool() then
+		castSkill()
+	end
+end)
+
+print("[BF HUB] P6 Auto Skill loaded")
+
+-- P7
+----====================================================
+--  P7 - AUTO BUSO / AUTO KEN
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+
+-- CONFIG
+local CHECK_INTERVAL = 1.0
+local lastCheck = 0
+
+-- Utils: trạng thái Buso (màu tay/kiếm)
+local function isBusoOn()
+	local char = LP.Character
+	if not char then return false end
+	for _,v in ipairs(char:GetDescendants()) do
+		if v:IsA("BasePart") and v.Material == Enum.Material.Neon then
+			return true
+		end
+	end
+	return false
+end
+
+-- Utils: trạng thái Ken (thường có hiệu ứng/flag)
+local function isKenOn()
+	-- Cách generic: kiểm tra BoolValue/Effect phổ biến
+	local char = LP.Character
+	if not char then return false end
+	if char:FindFirstChild("Observation") then return true end
+	if char:FindFirstChild("KenHaki") then return true end
+	return false
+end
+
+-- Bật Buso (phím J trong đa số server)
+local function enableBuso()
+	pcall(function()
+		game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.J, false, game)
+		task.wait(0.05)
+		game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.J, false, game)
+	end)
+end
+
+-- Bật Ken (phím E trong đa số server)
+local function enableKen()
+	pcall(function()
+		game:GetService("VirtualInputManager"):SendKeyEvent(true, Enum.KeyCode.E, false, game)
+		task.wait(0.05)
+		game:GetService("VirtualInputManager"):SendKeyEvent(false, Enum.KeyCode.E, false, game)
+	end)
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB then return end
+	if os.clock() - lastCheck < CHECK_INTERVAL then return end
+	lastCheck = os.clock()
+
+	if BF_HUB.Flags["Auto Buso"] and not isBusoOn() then
+		enableBuso()
+	end
+
+	if BF_HUB.Flags["Auto Ken"] and not isKenOn() then
+		enableKen()
+	end
+end)
+
+print("[BF HUB] P7 Auto Buso / Ken loaded")--====================================================
+--  P2 - FAST ATTACK (Banana-style)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Character = LP.Character or LP.CharacterAdded:Wait()
+
+-- Update character on respawn
+LP.CharacterAdded:Connect(function(c)
+	Character = c
+end)
+
+-- CONFIG
+local ATTACK_DELAY_MIN = 0.05
+local ATTACK_DELAY_MAX = 0.12
+local HIT_RANGE = 25
+
+-- Internal
+local lastHit = 0
+local rng = Random.new()
+
+-- Utility: get equipped tool
+local function getTool()
+	return Character and Character:FindFirstChildOfClass("Tool")
+end
+
+-- Utility: get humanoid root
+local function hrp()
+	return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+-- Utility: get nearby mobs
+local function getMobs()
+	local mobs = {}
+	for _,v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("Model")
+			and v:FindFirstChild("Humanoid")
+			and v:FindFirstChild("HumanoidRootPart")
+			and not Players:GetPlayerFromCharacter(v)
+			and v.Humanoid.Health > 0 then
+			table.insert(mobs, v)
+		end
+	end
+	return mobs
+end
+
+-- Attack once (no camera dependency)
+local function hitMob(mob)
+	local tool = getTool()
+	if not tool then return end
+
+	-- fire touch/hitbox style
+	pcall(function()
+		firetouchinterest(tool.Handle, mob.HumanoidRootPart, 0)
+		firetouchinterest(tool.Handle, mob.HumanoidRootPart, 1)
+	end)
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB
+		or not BF_HUB.Flags["Fast Attack"]
+		or not hrp() then
+		return
+	end
+
+	local now = os.clock()
+	if now - lastHit < rng:NextNumber(ATTACK_DELAY_MIN, ATTACK_DELAY_MAX) then
+		return
+	end
+	lastHit = now
+
+	local root = hrp()
+	for _,mob in ipairs(getMobs()) do
+		if (mob.HumanoidRootPart.Position - root.Position).Magnitude <= HIT_RANGE then
+			hitMob(mob)
+		end
+	end
+end)
+
+print("[BF HUB] P2 Fast Attack loaded"
+-- P8
+-- --====================================================
+--  P8 - AUTO TRAVEL / CHANGE ISLAND
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local LP = Players.LocalPlayer
+local Char = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Char = c
+end)
+
+-- CONFIG
+local TRAVEL_COOLDOWN = 8.0
+local lastTravel = 0
+
+-- Utils
+local function hrp()
+	return Char and Char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getLevel()
+	return LP:FindFirstChild("Data")
+		and LP.Data:FindFirstChild("Level")
+		and LP.Data.Level.Value or 1
+end
+
+local function getSea()
+	if workspace:FindFirstChild("ThirdSea") then return 3 end
+	if workspace:FindFirstChild("SecondSea") then return 2 end
+	return 1
+end
+
+-- ===== ISLAND TABLE (KHUNG CHUẨN) =====
+-- name: tên model/đảo; pos: Vector3 vị trí TP gần NPC farm
+local ISLANDS = {
+	[1] = {
+		{min=1,   max=100,  name="StarterIsland", pos=Vector3.new(0,10,0)},
+		{min=101, max=300,  name="Jungle",        pos=Vector3.new(-1300,10,350)},
+		{min=301, max=700,  name="Desert",        pos=Vector3.new(900,10,-400)},
+	},
+	[2] = {
+		{min=700, max=1100, name="Kingdom of Rose", pos=Vector3.new(-200,10,200)},
+		{min=1101,max=1500, name="Green Zone",      pos=Vector3.new(-2400,10,-600)},
+	},
+	[3] = {
+		{min=1500,max=2000, name="Port Town",   pos=Vector3.new(-300,10,300)},
+		{min=2001,max=2800, name="Haunted Castle", pos=Vector3.new(3000,10,-500)},
+	}
+}
+
+local function pickIsland(sea, level)
+	for _,v in ipairs(ISLANDS[sea] or {}) do
+		if level >= v.min and level <= v.max then
+			return v
+		end
+	end
+end
+
+local function teleportTo(pos)
+	if not hrp() then return end
+	hrp().CFrame = CFrame.new(pos)
+end
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB
+		or not BF_HUB.Flags["Auto Farm"]
+		or not hrp() then
+		return
+	end
+
+	if os.clock() - lastTravel < TRAVEL_COOLDOWN then
+		return
+	end
+
+	local sea = getSea()
+	local level = getLevel()
+	local island = pickIsland(sea, level)
+	if not island then return end
+
+	-- Nếu đang xa đảo mục tiêu → di chuyển
+	if (hrp().Position - island.pos).Magnitude > 800 then
+		lastTravel = os.clock()
+		teleportTo(island.pos)
+	end
+end)
+
+print("[BF HUB] P8 Auto Travel loaded")
+
+-- P9
+-- 
+
+
+
+
+
+
+
+
+
+
+
+
+
+--====================================================
+--  P9 - SAFE MODE (Anti-Detect Controller)
+--  Requires: P1 Loader + UI Core
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+local Char = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Char = c
+end)
+
+-- CONFIG
+local PLAYER_DETECT_RADIUS = 120
+local PAUSE_TIME_MIN = 1.2
+local PAUSE_TIME_MAX = 2.8
+local CHECK_INTERVAL = 0.4
+
+-- INTERNAL
+local pausedUntil = 0
+local lastCheck = 0
+local rng = Random.new()
+
+-- Utils
+local function hrp()
+	return Char and Char:FindFirstChild("HumanoidRootPart")
+end
+
+local function otherPlayerNearby()
+	if not hrp() then return false end
+	local root = hrp().Position
+	for _,plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+			local d = (plr.Character.HumanoidRootPart.Position - root).Magnitude
+			if d <= PLAYER_DETECT_RADIUS then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Public flag used by other modules
+getgenv().BF_HUB.SafePaused = false
+
+-- MAIN LOOP
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB or not BF_HUB.Flags["Safe Mode"] then
+		BF_HUB.SafePaused = false
+		return
+	end
+
+	if os.clock() - lastCheck < CHECK_INTERVAL then return end
+	lastCheck = os.clock()
+
+	-- Nếu có player lạ gần → pause
+	if otherPlayerNearby() then
+		pausedUntil = os.clock() + rng:NextNumber(PAUSE_TIME_MIN, PAUSE_TIME_MAX)
+	end
+
+	-- Trạng thái pause
+	if os.clock() < pausedUntil then
+		BF_HUB.SafePaused = true
+	else
+		BF_HUB.SafePaused = false
+	end
+end)
+
+print("[BF HUB] P9 Safe Mode loaded")
+
+-- P10
+-- --====================================================
+--  P10 - OPTIMIZER + CENTRAL CONTROLLER
+--  Requires: P1 Loader + UI Core (+ P9 Safe Mode)
+--====================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local LP = Players.LocalPlayer
+local Char = LP.Character or LP.CharacterAdded:Wait()
+
+LP.CharacterAdded:Connect(function(c)
+	Char = c
+end)
+
+-- ================= CONFIG =================
+local CHECK_INTERVAL = 0.5
+local FPS_OPTIMIZE = true
+local AUTO_CLEANUP = true
+
+-- ================= INTERNAL =================
+local lastCheck = 0
+getgenv().BF_HUB.GlobalPaused = false
+
+-- ================= UTILS =================
+local function humanoid()
+	return Char and Char:FindFirstChildOfClass("Humanoid")
+end
+
+local function hrp()
+	return Char and Char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isDead()
+	local h = humanoid()
+	return (not h) or h.Health <= 0
+end
+
+-- ================= FPS OPT =================
+local function applyFPSOptimize()
+	if not FPS_OPTIMIZE then return end
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 9e9
+		settings().Rendering.QualityLevel = 1
+	end)
+
+	for _,v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("BasePart") then
+			v.Material = Enum.Material.Plastic
+			v.Reflectance = 0
+		elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then
+			v.Enabled = false
+		end
+	end
+end
+
+-- ================= CLEANUP =================
+local function cleanupBodyMovers()
+	if not AUTO_CLEANUP or not hrp() then return end
+	for _,v in ipairs(hrp():GetChildren()) do
+		if v:IsA("BodyVelocity")
+		or v:IsA("BodyGyro")
+		or v:IsA("BodyPosition")
+		or v:IsA("BodyAngularVelocity") then
+			v:Destroy()
+		end
+	end
+end
+
+-- ================= CENTRAL CONTROLLER =================
+RunService.Heartbeat:Connect(function()
+	if not getgenv().BF_HUB then return end
+	if os.clock() - lastCheck < CHECK_INTERVAL then return end
+	lastCheck = os.clock()
+
+	-- Pause khi chết
+	if isDead() then
+		BF_HUB.GlobalPaused = true
+		cleanupBodyMovers()
+		return
+	end
+
+	-- Pause theo Safe Mode
+	if BF_HUB.SafePaused then
+		BF_HUB.GlobalPaused = true
+		cleanupBodyMovers()
+		return
+	end
+
+	BF_HUB.GlobalPaused = false
+end)
+
+-- ================= INIT =================
+applyFPSOptimize()
+print("[BF HUB] P10 Optimizer + Controller loaded")
+--===============================================================
